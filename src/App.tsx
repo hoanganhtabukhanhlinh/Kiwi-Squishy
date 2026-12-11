@@ -734,6 +734,13 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchSubmit={() => setSubmittedSearch(searchQuery)}
+        onLogoAdminTrigger={() => {
+          if (isAdminLoggedIn) {
+            setIsAdminViewOpen(true);
+          } else {
+            openAdminLoginPrompt();
+          }
+        }}
       />
 
       <main className="flex-1">

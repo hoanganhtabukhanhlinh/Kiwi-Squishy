@@ -12,6 +12,7 @@ interface HeaderProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
+  onLogoAdminTrigger?: () => void;
 }
 
 export function Header({
@@ -25,6 +26,7 @@ export function Header({
   searchQuery,
   onSearchChange,
   onSearchSubmit,
+  onLogoAdminTrigger,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -50,10 +52,11 @@ export function Header({
       <header className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4 sm:gap-6">
         {/* Logo & Cat Avatar */}
         <div className="flex items-center gap-3 shrink-0">
-          <a
-            href="#top"
-            onClick={onGoHome}
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-[#F2F5EE] border border-[#E2E7DB] flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D7C0F] shrink-0"
+          <button
+            type="button"
+            onClick={onLogoAdminTrigger}
+            title="Bấm để vào Quản trị"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-[#F2F5EE] border border-[#E2E7DB] flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D7C0F] shrink-0 cursor-pointer hover:scale-105 transition-transform"
           >
             <img
               src="/assets/aistudio/KIWI_PNG_72f3c1d8.png"
@@ -61,7 +64,7 @@ export function Header({
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"
             />
-          </a>
+          </button>
           <a
             href="#top"
             onClick={onGoHome}
