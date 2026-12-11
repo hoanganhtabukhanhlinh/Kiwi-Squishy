@@ -1,0 +1,6 @@
+{
+  "name": "KIWI SQUISHY",
+  "description": "Cửa hàng Squishy thủ công đàn hồi chậm, Taba Silicone và bộ sưu tập bánh ngọt mềm mịn tại TP.HCM. Giao hàng toàn quốc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

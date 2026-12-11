@@ -1,0 +1,314 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          (
+            request.auth.token.email == 'uaem0902@gmail.com' ||
+            request.auth.token.email == 'hoanganhtabu1@gmail.com' ||
+            request.auth.token.email == 'Uaem0902@gmail.com' ||
+            request.auth.token.email == 'Hoanganhtabu1@gmail.com' ||
+            request.auth.token.email.matches('^[uU][aA][eE][mM]0902@[gG][mM][aA][iI][lL]\\.[cC][oO][mM]$') ||
+            request.auth.token.email.matches('^[hH][oO][aA][nN][gG][aA][nN][hH][tT][aA][bB][uU]1@[gG][mM][aA][iI][lL]\\.[cC][oO][mM]$')
+          )
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidMapList(listVal, minItems, maxItems) {
+      return listVal is list && listVal.size() >= minItems && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    // 3. Entity Validators (Validation Blueprints)
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'label', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'label', 'description', 'active', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id.size() <= 50 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 64 &&
+        isValidOptionalString(data, 'description', 300) &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'slug', 'name', 'category', 'categoryLabel',
+        'priceMin', 'priceMax', 'stock', 'status', 'image', 'variants', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'code', 'slug', 'name', 'category', 'categoryLabel',
+        'scent', 'material', 'reboundSeconds', 'softnessRating', 'dimensions',
+        'priceMin', 'priceMax', 'stock', 'status', 'image', 'galleryImages',
+        'description', 'careNote', 'featuredTag', 'attributeName', 'groups',
+        'variants', 'lastOrderCode', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.size() <= 64 &&
+      data.code is string && data.code.size() <= 32 &&
+      data.slug is string && data.slug.size() <= 140 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+      data.category is string && data.category.size() <= 50 &&
+      data.categoryLabel is string && data.categoryLabel.size() <= 64 &&
+      isValidOptionalString(data, 'scent', 160) &&
+      isValidOptionalString(data, 'material', 160) &&
+      isValidOptionalString(data, 'reboundSeconds', 120) &&
+      (!('softnessRating' in data) || (data.softnessRating is number && data.softnessRating >= 0 && data.softnessRating <= 10)) &&
+      isValidOptionalString(data, 'dimensions', 120) &&
+      data.priceMin is number && data.priceMin >= 0 &&
+      data.priceMax is number && data.priceMax >= 0 &&
+      data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
+      data.status in ['Hoạt động', 'Hết hàng', 'Ẩn'] &&
+      data.image is string && data.image.size() <= 250000 &&
+      (!('galleryImages' in data) || isValidStringList(data.galleryImages, 20)) &&
+      isValidOptionalString(data, 'description', 2000) &&
+      isValidOptionalString(data, 'careNote', 500) &&
+      isValidOptionalString(data, 'featuredTag', 64) &&
+      isValidOptionalString(data, 'attributeName', 64) &&
+      (!('groups' in data) || isValidMapList(data.groups, 0, 20)) &&
+      isValidMapList(data.variants, 0, 80) &&
+      (!('lastOrderCode' in data) || isValidId(data.lastOrderCode)) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerMap(c) {
+      return c is map &&
+        c.keys().hasAll(['fullName', 'phone', 'address', 'city']) &&
+        c.keys().hasOnly(['fullName', 'phone', 'address', 'city', 'note', 'extraFields']) &&
+        c.fullName is string && c.fullName.size() <= 120 &&
+        c.phone is string && c.phone.size() <= 40 &&
+        c.address is string && c.address.size() <= 250 &&
+        c.city is string && c.city.size() <= 120 &&
+        isValidOptionalString(c, 'note', 400) &&
+        (!('extraFields' in c) || (c.extraFields is map && c.extraFields.keys().size() <= 15));
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderCode', 'createdAtText', 'status', 'paymentMethod',
+        'items', 'subtotal', 'discount', 'shippingFee', 'total',
+        'customer', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderCode', 'createdAtText', 'updatedAtText', 'status', 'paymentMethod',
+        'shippingMethod', 'items', 'subtotal', 'discount', 'shippingFee', 'total',
+        'customer', 'editTokenCheck', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.orderCode) &&
+      data.createdAtText is string && data.createdAtText.size() >= 1 && data.createdAtText.size() <= 64 &&
+      isValidOptionalString(data, 'updatedAtText', 64) &&
+      isValidOptionalString(data, 'shippingMethod', 160) &&
+      data.status in ['Đang chuẩn bị hàng', 'Đang giao hàng', 'Đã giao thành công', 'Đã hủy'] &&
+      data.paymentMethod in ['zalo', 'vietqr', 'cod'] &&
+      isValidMapList(data.items, 1, 50) &&
+      data.subtotal is number && data.subtotal >= 0 &&
+      data.discount is number && data.discount >= 0 &&
+      data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 500000 &&
+      data.total is number && data.total >= 0 &&
+      isValidCustomerMap(data.customer) &&
+      (!('editTokenCheck' in data) || isValidId(data.editTokenCheck)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrderSecret(data) {
+      return data.keys().hasAll(['orderCode', 'createdAt']) &&
+        data.keys().hasOnly(['orderCode', 'createdAt']) &&
+        isValidId(data.orderCode) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOrderTracking(data) {
+      return data.keys().hasAll([
+        'orderCode', 'createdAtText', 'status', 'paymentMethod',
+        'items', 'subtotal', 'discount', 'shippingFee', 'total',
+        'customerName', 'customerCity', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderCode', 'createdAtText', 'status', 'paymentMethod', 'shippingMethod',
+        'items', 'subtotal', 'discount', 'shippingFee', 'total',
+        'customerName', 'customerCity', 'editTokenCheck', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.orderCode) &&
+      data.createdAtText is string && data.createdAtText.size() >= 1 && data.createdAtText.size() <= 64 &&
+      isValidOptionalString(data, 'shippingMethod', 160) &&
+      data.status in ['Đang chuẩn bị hàng', 'Đang giao hàng', 'Đã giao thành công', 'Đã hủy'] &&
+      data.paymentMethod in ['zalo', 'vietqr', 'cod'] &&
+      isValidMapList(data.items, 1, 50) &&
+      data.subtotal is number && data.subtotal >= 0 &&
+      data.discount is number && data.discount >= 0 &&
+      data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 500000 &&
+      data.total is number && data.total >= 0 &&
+      data.customerName is string && data.customerName.size() <= 120 &&
+      data.customerCity is string && data.customerCity.size() <= 120 &&
+      (!('editTokenCheck' in data) || isValidId(data.editTokenCheck)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['zaloPhone', 'googleSheetUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['zaloPhone', 'googleSheetUrl', 'checkoutForm', 'seeded', 'updatedAt']) &&
+        data.zaloPhone is string && data.zaloPhone.size() <= 30 &&
+        data.googleSheetUrl is string && data.googleSheetUrl.size() <= 500 &&
+        (!('checkoutForm' in data) || (data.checkoutForm is map && data.checkoutForm.keys().size() <= 10)) &&
+        (!('seeded' in data) || data.seeded is bool) &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list, write: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) && incoming().id == categoryId && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) && incoming().id == categoryId && (!('id' in existing()) || incoming().id == existing().id) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidSettings(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isValidId(productId) && isAdmin() && isValidProduct(incoming()) && incoming().id == productId && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isValidProduct(incoming()) && incoming().id == productId && (!('id' in existing()) || incoming().id == existing().id) && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['variants', 'stock', 'status', 'lastOrderCode', 'updatedAt']) &&
+          'lastOrderCode' in incoming() &&
+          isValidId(incoming().lastOrderCode) &&
+          getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderCode)).data.updatedAt == request.time
+        )
+      );
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /orders/{orderCode} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(orderCode) && isValidOrder(incoming()) &&
+        incoming().orderCode == orderCode &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().status == 'Đang chuẩn bị hàng' &&
+            incoming().discount == 0 &&
+            incoming().shippingFee >= 0 &&
+            incoming().shippingFee <= 500000 &&
+            incoming().total == incoming().subtotal + incoming().shippingFee &&
+            'editTokenCheck' in incoming() &&
+            existsAfter(/databases/$(database)/documents/orders/$(orderCode)/secrets/$(incoming().editTokenCheck))
+          )
+        );
+      allow update: if isValidId(orderCode) && isValidOrder(incoming()) &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status == 'Đang chuẩn bị hàng' &&
+            incoming().status == existing().status &&
+            incoming().discount == existing().discount &&
+            incoming().shippingFee >= 0 &&
+            incoming().shippingFee <= 500000 &&
+            incoming().total == incoming().subtotal - incoming().discount + incoming().shippingFee &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customer', 'items', 'subtotal', 'shippingFee', 'shippingMethod', 'total', 'updatedAt', 'updatedAtText', 'editTokenCheck'
+            ]) &&
+            'editTokenCheck' in incoming() &&
+            exists(/databases/$(database)/documents/orders/$(orderCode)/secrets/$(incoming().editTokenCheck))
+          )
+        );
+      allow delete: if isValidId(orderCode) && isAdmin();
+
+      match /secrets/{secretId} {
+        allow get, list: if isAdmin();
+        allow create: if isValidId(orderCode) && isValidId(secretId) &&
+          secretId.size() >= 16 &&
+          isValidOrderSecret(incoming()) &&
+          incoming().orderCode == orderCode &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/orders/$(orderCode));
+        allow update: if false;
+        allow delete: if isValidId(orderCode) && isValidId(secretId) && isAdmin();
+      }
+    }
+
+    match /order_tracking/{orderCode} {
+      allow get: if isValidId(orderCode);
+      allow list: if isAdmin();
+      allow create: if isValidId(orderCode) && isValidOrderTracking(incoming()) &&
+        incoming().orderCode == orderCode &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/orders/$(orderCode));
+      allow update: if isValidId(orderCode) && isValidOrderTracking(incoming()) &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status == 'Đang chuẩn bị hàng' &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'subtotal', 'shippingFee', 'shippingMethod', 'total', 'customerName', 'customerCity', 'updatedAt', 'editTokenCheck'
+            ]) &&
+            'editTokenCheck' in incoming() &&
+            exists(/databases/$(database)/documents/orders/$(orderCode)/secrets/$(incoming().editTokenCheck)) &&
+            getAfter(/databases/$(database)/documents/orders/$(orderCode)).data.updatedAt == request.time
+          )
+        );
+      allow delete: if isValidId(orderCode) && isAdmin();
+    }
+  }
+}
