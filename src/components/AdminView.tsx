@@ -58,10 +58,18 @@ interface AdminViewProps {
   onAddProduct: (newProd: Product) => void;
   onDeleteProduct: (id: string) => void;
   onUpdateOrderStatus: (orderCode: string, newStatus: OrderRecord['status']) => Promise<void> | void;
+  onUpdateOrderStatusBulk?: (
+    orderCodes: string[],
+    newStatus: OrderRecord['status']
+  ) => Promise<void> | void;
   onUpdateOrder: (updated: OrderRecord) => Promise<void> | void;
   onMergeOrders?: (targetOrderCode: string, sourceOrderCode: string) => Promise<void> | void;
   onDeleteOrder: (
     orderCode: string,
+    options?: { restoreStock?: boolean }
+  ) => Promise<void> | void;
+  onDeleteOrdersBulk?: (
+    orderCodes: string[],
     options?: { restoreStock?: boolean }
   ) => Promise<void> | void;
   onRefreshOrders?: () => Promise<void> | void;
@@ -220,9 +228,11 @@ export function AdminView({
   onAddProduct,
   onDeleteProduct,
   onUpdateOrderStatus,
+  onUpdateOrderStatusBulk,
   onUpdateOrder,
   onMergeOrders,
   onDeleteOrder,
+  onDeleteOrdersBulk,
   onRefreshOrders,
   isRefreshingOrders = false,
   onCloseAdmin,
@@ -247,6 +257,7 @@ export function AdminView({
   const [search, setSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState<string>('all');
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [selectedOrderCodes, setSelectedOrderCodes] = useState<string[]>([]);
   const [bulkTargetCategoryId, setBulkTargetCategoryId] = useState<string>(
     categories[0]?.id || 'chiboki'
   );
@@ -624,6 +635,23 @@ export function AdminView({
             className="px-4 py-2 text-xs font-semibold bg-[#F2F5EE] text-[#1A1E17] hover:bg-[#E2E7DB] rounded-lg transition-colors cursor-pointer"
           >
             ← Xem cửa hàng
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const { runLoadTestSeed40Orders } = await import('../utils/loadTest');
+                const res = await runLoadTestSeed40Orders();
+                showToast(`Đã test tạo thành công ${res.createdCount} đơn hàng mô phỏng (PC & Mobile)!`);
+                if (onRefreshOrders) await onRefreshOrders();
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : 'Lỗi test tải đơn hàng.');
+              }
+            }}
+            className="px-3.5 py-2 text-xs font-bold text-[#2B4B15] bg-[#ECF3E1] hover:bg-[#dceac8] border border-[#cde0ba] rounded-lg cursor-pointer"
+            title="Tự động tạo 40 đơn hàng giả lập từ PC & Mobile"
+          >
+            ⚡ Test 40 đơn tự động
           </button>
           {confirmLogout ? (
             <div className="flex items-center gap-1.5 bg-red-50 px-2 py-1 rounded-lg border border-red-200">
@@ -1784,63 +1812,87 @@ export function AdminView({
             </div>
           </div>
 
-          {/* Filter Status Tabs */}
-          <div className="flex items-center gap-2 pb-2 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setOrderFilter('all')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                orderFilter === 'all'
-                  ? 'bg-[#2B4B15] text-white border-[#2B4B15]'
-                  : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
-              }`}
-            >
-              Tất cả ({orders.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderFilter('pending')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                orderFilter === 'pending'
-                  ? 'bg-amber-600 text-white border-amber-600'
-                  : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
-              }`}
-            >
-              Chờ nhận đơn ({pendingCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderFilter('shipping')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                orderFilter === 'shipping'
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
-              }`}
-            >
-              Đang giao ({shippingCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderFilter('completed')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                orderFilter === 'completed'
-                  ? 'bg-[#2B4B15] text-white border-[#2B4B15]'
-                  : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
-              }`}
-            >
-              Đã giao xong ({completedCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderFilter('cancelled')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                orderFilter === 'cancelled'
-                  ? 'bg-red-600 text-white border-red-600'
-                  : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
-              }`}
-            >
-              Đã hủy ({cancelledCount})
-            </button>
+          {/* Filter Status Tabs & Batch Select Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2">
+            <div className="flex items-center gap-2 pb-1 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setOrderFilter('all')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  orderFilter === 'all'
+                    ? 'bg-[#2B4B15] text-white border-[#2B4B15]'
+                    : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
+                }`}
+              >
+                Tất cả ({orders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderFilter('pending')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  orderFilter === 'pending'
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
+                }`}
+              >
+                Chờ nhận đơn ({pendingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderFilter('shipping')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  orderFilter === 'shipping'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
+                }`}
+              >
+                Đang giao ({shippingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderFilter('completed')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  orderFilter === 'completed'
+                    ? 'bg-[#2B4B15] text-white border-[#2B4B15]'
+                    : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
+                }`}
+              >
+                Đã giao xong ({completedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderFilter('cancelled')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  orderFilter === 'cancelled'
+                    ? 'bg-red-600 text-white border-red-600'
+                    : 'bg-white text-[#1A1E17] border-[#E2E7DB] hover:bg-[#F2F5EE]'
+                }`}
+              >
+                Đã hủy ({cancelledCount})
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const visibleCodes = groupedOrdersByDay.flatMap((g) => g.orders.map((o) => o.orderCode));
+                  const allSelected = visibleCodes.length > 0 && visibleCodes.every((code) => selectedOrderCodes.includes(code));
+                  if (allSelected) {
+                    setSelectedOrderCodes((prev) => prev.filter((c) => !visibleCodes.includes(c)));
+                  } else {
+                    const merged = Array.from(new Set([...selectedOrderCodes, ...visibleCodes]));
+                    setSelectedOrderCodes(merged);
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-[#FAFBF8] hover:bg-[#F2F5EE] border border-[#E2E7DB] text-[#2B4B15] rounded-lg cursor-pointer shadow-xs"
+              >
+                {groupedOrdersByDay.length > 0 &&
+                groupedOrdersByDay.flatMap((g) => g.orders.map((o) => o.orderCode)).every((c) => selectedOrderCodes.includes(c))
+                  ? 'Bỏ chọn tất cả hiển thị'
+                  : 'Chọn tất cả hiển thị'}
+              </button>
+            </div>
           </div>
 
           {/* Orders List Grouped by Day with Horizontal Divider Bars */}
@@ -1856,46 +1908,65 @@ export function AdminView({
                 const isCollapsed = Boolean(collapsedOrderDays[dayGroup.dateKey]);
                 return (
                   <div key={dayGroup.dateKey} className="space-y-4">
-                    {/* Horizontal Day Divider Bar */}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCollapsedOrderDays((prev) => ({
-                          ...prev,
-                          [dayGroup.dateKey]: !prev[dayGroup.dateKey],
-                        }))
-                      }
-                      className="w-full flex items-center gap-3 group cursor-pointer text-left py-1"
-                    >
-                      <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#2B4B15] text-white text-xs font-bold shrink-0 shadow-xs">
-                        <Calendar className="w-3.5 h-3.5 text-[#D9E9B0]" />
-                        <span>
-                          Ngày {dayGroup.displayDate}
-                          {dayGroup.isToday ? ' (Hôm nay)' : ''}
-                        </span>
-                      </span>
-
-                      <div className="flex-1 h-px bg-[#D4DEC6] group-hover:bg-[#2B4B15]/40 transition-colors" />
-
-                      <span className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-[#F2F5EE] border border-[#E2E7DB] text-[11px] font-semibold text-[#1A1E17] shrink-0">
-                        <span className="font-mono font-bold text-[#2B4B15]">
-                          {dayGroup.orders.length} đơn
-                        </span>
-                        {dayGroup.pendingCount > 0 && (
-                          <span className="text-amber-700">
-                            · {dayGroup.pendingCount} chờ nhận
+                    <div className="w-full flex items-center justify-between gap-2.5 py-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedOrderDays((prev) => ({
+                            ...prev,
+                            [dayGroup.dateKey]: !prev[dayGroup.dateKey],
+                          }))
+                        }
+                        className="flex-1 flex items-center gap-3 group cursor-pointer text-left min-w-0"
+                      >
+                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#2B4B15] text-white text-xs font-bold shrink-0 shadow-xs">
+                          <Calendar className="w-3.5 h-3.5 text-[#D9E9B0]" />
+                          <span>
+                            Ngày {dayGroup.displayDate}
+                            {dayGroup.isToday ? ' (Hôm nay)' : ''}
                           </span>
-                        )}
-                        <span className="text-[#555D4E]">
-                          · {formatVND(dayGroup.dayRevenue)}
                         </span>
-                        {isCollapsed ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-[#555D4E]" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-[#555D4E]" />
-                        )}
-                      </span>
-                    </button>
+
+                        <div className="flex-1 h-px bg-[#D4DEC6] group-hover:bg-[#2B4B15]/40 transition-colors" />
+
+                        <span className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-[#F2F5EE] border border-[#E2E7DB] text-[11px] font-semibold text-[#1A1E17] shrink-0">
+                          <span className="font-mono font-bold text-[#2B4B15]">
+                            {dayGroup.orders.length} đơn
+                          </span>
+                          {dayGroup.pendingCount > 0 && (
+                            <span className="text-amber-700">
+                              · {dayGroup.pendingCount} chờ nhận
+                            </span>
+                          )}
+                          <span className="text-[#555D4E]">
+                            · {formatVND(dayGroup.dayRevenue)}
+                          </span>
+                          {isCollapsed ? (
+                            <ChevronRight className="w-3.5 h-3.5 text-[#555D4E]" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-[#555D4E]" />
+                          )}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dayCodes = dayGroup.orders.map((o) => o.orderCode);
+                          const allInDaySelected = dayCodes.length > 0 && dayCodes.every((c) => selectedOrderCodes.includes(c));
+                          if (allInDaySelected) {
+                            setSelectedOrderCodes((prev) => prev.filter((c) => !dayCodes.includes(c)));
+                          } else {
+                            setSelectedOrderCodes((prev) => Array.from(new Set([...prev, ...dayCodes])));
+                          }
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#cde0ba] bg-[#ECF3E1] hover:bg-[#d9ebc2] text-[#2B4B15] cursor-pointer shrink-0 transition-colors"
+                      >
+                        {dayGroup.orders.length > 0 && dayGroup.orders.map((o) => o.orderCode).every((c) => selectedOrderCodes.includes(c))
+                          ? 'Bỏ chọn ngày'
+                          : 'Chọn cả ngày'}
+                      </button>
+                    </div>
 
                     {!isCollapsed && (
                       <div className="space-y-4">
@@ -1994,6 +2065,21 @@ export function AdminView({
                     {/* Header Row */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E2E7DB]">
                       <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedOrderCodes.includes(ord.orderCode)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedOrderCodes((prev) => [...prev, ord.orderCode]);
+                            } else {
+                              setSelectedOrderCodes((prev) => prev.filter((c) => c !== ord.orderCode));
+                            }
+                          }}
+                          title="Chọn đơn này để thao tác hàng loạt"
+                          aria-label={`Chọn đơn ${ord.orderCode}`}
+                          className="w-4 h-4 text-[#2B4B15] rounded cursor-pointer"
+                        />
+
                         {/* Checkbox: Admin clicks to quickly confirm received */}
                         <label
                           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
@@ -2265,6 +2351,120 @@ export function AdminView({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Floating Batch Action Bar */}
+          {selectedOrderCodes.length > 0 && (
+            <div className="sticky bottom-4 z-40 bg-[#1A1E17] text-white p-3.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-3 border border-[#2B4B15]">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <span className="px-2 py-0.5 bg-[#2B4B15] text-[#D9E9B0] rounded-md font-mono font-bold">
+                  {selectedOrderCodes.length} đơn
+                </span>
+                <span>đang được chọn</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`Bạn có chắc muốn chuyển ${selectedOrderCodes.length} đơn sang trạng thái "Đang giao hàng"?`)) return;
+                    try {
+                      if (onUpdateOrderStatusBulk) {
+                        await onUpdateOrderStatusBulk(selectedOrderCodes, 'Đang giao hàng');
+                      } else {
+                        for (const code of selectedOrderCodes) {
+                          await onUpdateOrderStatus(code, 'Đang giao hàng');
+                        }
+                      }
+                      showToast(`Đã chuyển ${selectedOrderCodes.length} đơn sang Đang giao hàng!`);
+                      setSelectedOrderCodes([]);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Lỗi cập nhật hàng loạt.');
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+                >
+                  🚚 Giao hàng loạt
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`Bạn có chắc muốn hoàn tất ${selectedOrderCodes.length} đơn hàng đã chọn?`)) return;
+                    try {
+                      if (onUpdateOrderStatusBulk) {
+                        await onUpdateOrderStatusBulk(selectedOrderCodes, 'Đã giao thành công');
+                      } else {
+                        for (const code of selectedOrderCodes) {
+                          await onUpdateOrderStatus(code, 'Đã giao thành công');
+                        }
+                      }
+                      showToast(`Đã hoàn tất ${selectedOrderCodes.length} đơn hàng!`);
+                      setSelectedOrderCodes([]);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Lỗi cập nhật hàng loạt.');
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
+                >
+                  🎉 Hoàn thành loạt
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`Bạn có chắc muốn HỦY & HOÀN KHO cho ${selectedOrderCodes.length} đơn đã chọn?`)) return;
+                    try {
+                      if (onDeleteOrdersBulk) {
+                        await onDeleteOrdersBulk(selectedOrderCodes, { restoreStock: true });
+                      } else {
+                        for (const code of selectedOrderCodes) {
+                          await onDeleteOrder(code, { restoreStock: true });
+                        }
+                      }
+                      showToast(`Đã hủy & hoàn kho ${selectedOrderCodes.length} đơn!`);
+                      setSelectedOrderCodes([]);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Lỗi hủy đơn hàng loạt.');
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-black rounded-lg cursor-pointer"
+                >
+                  📦 Hủy & Hoàn kho loạt
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`CẢNH BÁO: XÓA VĨNH VIỄN ${selectedOrderCodes.length} đơn đã chọn (Không hoàn kho)? Hành động này không thể hoàn tác!`)) return;
+                    try {
+                      if (onDeleteOrdersBulk) {
+                        await onDeleteOrdersBulk(selectedOrderCodes, { restoreStock: false });
+                      } else {
+                        for (const code of selectedOrderCodes) {
+                          await onDeleteOrder(code, { restoreStock: false });
+                        }
+                      }
+                      showToast(`Đã xóa vĩnh viễn ${selectedOrderCodes.length} đơn!`);
+                      setSelectedOrderCodes([]);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Lỗi xóa đơn hàng loạt.');
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-lg cursor-pointer"
+                >
+                  🗑️ Xóa vĩnh viễn loạt
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderCodes([])}
+                  className="px-2.5 py-1.5 text-xs font-semibold bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg cursor-pointer"
+                >
+                  Bỏ chọn ({selectedOrderCodes.length})
+                </button>
+              </div>
             </div>
           )}
         </div>

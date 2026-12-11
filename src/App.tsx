@@ -29,6 +29,8 @@ import {
   testConnection,
 } from './firebase';
 import {
+  adminBatchDeleteOrdersInFirebase,
+  adminBatchUpdateOrderStatusInFirebase,
   adminDeleteOrderInFirebase,
   adminDeleteProductInFirebase,
   adminMergeOrdersInFirebase,
@@ -581,6 +583,39 @@ export default function App() {
     }
   };
 
+  const handleDeleteOrdersBulk = async (
+    orderCodes: string[],
+    options?: { restoreStock?: boolean }
+  ) => {
+    if (!isAdminLoggedIn) return;
+    const targets = orders.filter((o) => orderCodes.includes(o.orderCode));
+    if (targets.length === 0) return;
+    try {
+      await adminBatchDeleteOrdersInFirebase(targets, products, options);
+      setAdminSaveError('');
+    } catch (err) {
+      const msg = formatFirestoreErrorForUser(err);
+      setAdminSaveError(msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleUpdateOrderStatusBulk = async (
+    orderCodes: string[],
+    newStatus: OrderRecord['status']
+  ) => {
+    if (!isAdminLoggedIn) return;
+    if (orderCodes.length === 0) return;
+    try {
+      await adminBatchUpdateOrderStatusInFirebase(orderCodes, newStatus);
+      setAdminSaveError('');
+    } catch (err) {
+      const msg = formatFirestoreErrorForUser(err);
+      setAdminSaveError(msg);
+      throw new Error(msg);
+    }
+  };
+
   const handleForceSyncFirebase = async () => {
     if (!isAdminLoggedIn) return;
     setIsSyncingFirebase(true);
@@ -779,9 +814,11 @@ export default function App() {
                 .catch((err) => setAdminSaveError(formatFirestoreErrorForUser(err)));
             }}
             onUpdateOrderStatus={handleUpdateOrderStatus}
+            onUpdateOrderStatusBulk={handleUpdateOrderStatusBulk}
             onUpdateOrder={handleAdminUpdateOrder}
             onMergeOrders={handleMergeOrders}
             onDeleteOrder={handleDeleteOrder}
+            onDeleteOrdersBulk={handleDeleteOrdersBulk}
             onRefreshOrders={handleRefreshFirebaseWorkspace}
             isRefreshingOrders={isRefreshingOrders}
             onCloseAdmin={() => setIsAdminViewOpen(false)}

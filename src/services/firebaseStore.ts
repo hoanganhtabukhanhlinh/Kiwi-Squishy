@@ -1224,6 +1224,92 @@ export async function adminDeleteOrderInFirebase(
   }
 }
 
+export async function adminBatchDeleteOrdersInFirebase(
+  existingOrders: OrderRecord[],
+  currentProducts: Product[],
+  options?: { restoreStock?: boolean }
+): Promise<void> {
+  if (existingOrders.length === 0) return;
+  const shouldRestore = options?.restoreStock !== false;
+  let workingProducts = currentProducts.map((p) => ({
+    ...p,
+    variants: p.variants.map((v) => ({ ...v })),
+  }));
+  const touchedProductIds = new Set<string>();
+
+  if (shouldRestore) {
+    for (const ord of existingOrders) {
+      if (ord.status !== 'Đã hủy') {
+        const res = computeInventoryDelta(workingProducts, ord.items, []);
+        if (res.ok) {
+          workingProducts = res.allProducts;
+          for (const p of res.updatedProducts) {
+            touchedProductIds.add(p.id);
+          }
+        }
+      }
+    }
+  }
+
+  const chunks: OrderRecord[][] = [];
+  for (let i = 0; i < existingOrders.length; i += 100) {
+    chunks.push(existingOrders.slice(i, i + 100));
+  }
+
+  try {
+    for (const chunk of chunks) {
+      const batch = writeBatch(db);
+      for (const ord of chunk) {
+        batch.delete(doc(db, 'orders', ord.orderCode));
+        batch.delete(doc(db, 'order_tracking', ord.orderCode));
+      }
+      await batch.commit();
+    }
+
+    if (shouldRestore && touchedProductIds.size > 0) {
+      const touchedProducts = workingProducts.filter((p) => touchedProductIds.has(p.id));
+      const prodBatch = writeBatch(db);
+      for (const prod of touchedProducts) {
+        prodBatch.set(doc(db, 'products', prod.id), buildProductPayload(prod));
+      }
+      await prodBatch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'orders/batch');
+  }
+}
+
+export async function adminBatchUpdateOrderStatusInFirebase(
+  orderCodes: string[],
+  newStatus: OrderRecord['status']
+): Promise<void> {
+  if (orderCodes.length === 0) return;
+  const chunks: string[][] = [];
+  for (let i = 0; i < orderCodes.length; i += 100) {
+    chunks.push(orderCodes.slice(i, i + 100));
+  }
+
+  try {
+    for (const chunk of chunks) {
+      const batch = writeBatch(db);
+      for (const code of chunk) {
+        batch.update(doc(db, 'orders', code), {
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'order_tracking', code), {
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'orders/batch-status');
+  }
+}
+
+
 export async function adminSaveCategoriesInFirebase(
   nextCategories: CategoryRecord[],
   updatedProducts?: Product[]
